@@ -43,5 +43,7 @@ python -m engine.run init-sheet
 - [Google Sheets batch updates](https://developers.google.com/workspace/sheets/api/guides/batch)
 - [Google Sheets values.batchUpdate](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/batchUpdate)
 - [PageSpeed Insights API](https://developers.google.com/speed/docs/insights/v5/get-started)
+- [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/)
+- [Overpass API query documentation](https://dev.overpass-api.de/overpass-doc/en/)
 
 Later phases add the remaining verified references before their clients are implemented.
