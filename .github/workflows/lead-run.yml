@@ -1,4 +1,5 @@
 name: Lead acquisition run
+run-name: Lead acquisition ${{ inputs.run_id }}
 
 on:
   workflow_dispatch:
@@ -64,6 +65,11 @@ env:
   NOMINATIM_URL: ${{ vars.NOMINATIM_URL || 'https://nominatim.openstreetmap.org/search' }}
   WAVE_SIZE: ${{ vars.WAVE_SIZE || '15' }}
   AUDIT_CONCURRENCY: ${{ vars.AUDIT_CONCURRENCY || '5' }}
+  SENDER_NAME: ${{ vars.SENDER_NAME }}
+  SENDER_BUSINESS: ${{ vars.SENDER_BUSINESS }}
+  SENDER_CITY: ${{ vars.SENDER_CITY || 'Kampala' }}
+  SENDER_WHAT_I_DO: ${{ vars.SENDER_WHAT_I_DO }}
+  OUTREACH_HOOK: ${{ vars.OUTREACH_HOOK }}
 
 jobs:
   lead-run:

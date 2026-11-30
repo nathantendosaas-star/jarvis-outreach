@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jarvis Outreach</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; }
+    body { margin: 0; background: #f5f7fb; color: #172033; }
+    main { max-width: 680px; margin: 2rem auto; padding: 1.5rem; background: white; border-radius: 14px; box-shadow: 0 8px 30px #17203316; }
+    h1 { margin-top: 0; }
+    form { display: grid; gap: .9rem; }
+    label { display: grid; gap: .3rem; font-weight: 600; }
+    input, select, button { font: inherit; padding: .7rem; border: 1px solid #c7cfdd; border-radius: 8px; }
+    button { background: #2856c7; color: white; border: 0; cursor: pointer; font-weight: 700; }
+    button:disabled { opacity: .6; cursor: wait; }
+    #progress { margin-top: 1.5rem; }
+    .stage { display: flex; justify-content: space-between; padding: .6rem 0; border-bottom: 1px solid #e9edf4; }
+    .error { color: #a32323; margin-top: 1rem; }
+    .success { color: #176b3a; margin-top: 1rem; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Find leads</h1>
+  <p>Run a human-reviewed lead search. Nothing is sent automatically.</p>
+  <form id="brief-form">
+    <label>Offer <input name="offer" maxlength="120" required></label>
+    <label>Niche <input name="niche" maxlength="80" required></label>
+    <label>Area <input name="area" maxlength="80" required></label>
+    <label>Price <input name="price" type="number" min="0.01" step="any" required></label>
+    <label>Currency <select name="currency"><option>USD</option><option>UGX</option></select></label>
+    <label>Leads wanted <input name="leads_wanted" type="number" min="1" max="25" value="10" required></label>
+    <label>Session password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button id="start" type="submit">Find leads</button>
+  </form>
+  <section id="progress" hidden aria-live="polite">
+    <h2>Run progress</h2>
+    <div id="stages"></div>
+    <p id="message"></p>
+    <a id="review-link" hidden target="_blank" rel="noopener">Open Review sheet</a>
+  </section>
+</main>
+<script>
+  const form = document.querySelector('#brief-form');
+  const button = document.querySelector('#start');
+  const progress = document.querySelector('#progress');
+  const stages = document.querySelector('#stages');
+  const message = document.querySelector('#message');
+  const reviewLink = document.querySelector('#review-link');
+  let timer;
+
+  function render(data) {
+    stages.innerHTML = (data.stages || []).map(stage => `<div class="stage"><span>${stage.name}</span><strong>${stage.status}${stage.conclusion ? ` (${stage.conclusion})` : ''}</strong></div>`).join('');
+    message.className = data.status === 'failed' ? 'error' : data.status === 'success' ? 'success' : '';
+    message.textContent = data.status === 'success' ? 'Run complete.' : data.status === 'failed' ? 'The run failed. Check the workflow logs.' : (data.current_stage ? `Running ${data.current_stage}…` : 'Waiting for GitHub Actions…');
+    if (data.review_url) { reviewLink.href = data.review_url; reviewLink.hidden = false; }
+  }
+
+  async function poll(runId, password) {
+    try {
+      const response = await fetch(`/api/status?run_id=${encodeURIComponent(runId)}`, {headers: {'X-App-Password': password}});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Could not read run status');
+      render(data);
+      if (data.status === 'success' || data.status === 'failed') { button.disabled = false; return; }
+      timer = setTimeout(() => poll(runId, password), 5000);
+    } catch (error) {
+      message.className = 'error'; message.textContent = error.message; button.disabled = false;
+    }
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault(); clearTimeout(timer); button.disabled = true; progress.hidden = false; message.textContent = 'Starting…'; reviewLink.hidden = true;
+    const values = Object.fromEntries(new FormData(form));
+    const sessionPassword = values.password;
+    try {
+      const response = await fetch('/api/start', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(values) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Could not start the run');
+      await poll(data.run_id, sessionPassword);
+    } catch (error) { message.className = 'error'; message.textContent = error.message; button.disabled = false; }
+  });
+</script>
+</body>
+</html>
