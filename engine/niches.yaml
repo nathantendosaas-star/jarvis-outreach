@@ -20,6 +20,6 @@ garages:
   queries:
     - {key: shop, values: [car_repair, car]}
 law offices:
-  aliases: [law, lawyer, lawyers, office, offices, company, companies]
+  aliases: [law, lawyer, lawyers, "law firm", "law firms", legal, advocate, advocates, attorney, attorneys]
   queries:
     - {key: office, values: [lawyer, company]}
