@@ -62,11 +62,15 @@ def load_niches(path: Path | None = None) -> dict[str, Any]:
 
 def resolve_niche(niche: str, mapping: dict[str, Any] | None = None) -> NicheMatch:
     mapping = mapping or load_niches()
-    normalized = niche.casefold().strip()
+    normalized = re.sub(r"[^\w]+", " ", niche.casefold()).strip()
     for name, definition in mapping.items():
         aliases = [name, *definition.get("aliases", [])]
-        if any(alias.casefold() in normalized or normalized in alias.casefold() for alias in aliases):
-            return NicheMatch(name=name, queries=definition["queries"], low_tag_confidence=False)
+        for alias in aliases:
+            normalized_alias = re.sub(r"[^\w]+", " ", alias.casefold()).strip()
+            if normalized_alias and re.search(
+                rf"(?<!\w){re.escape(normalized_alias)}(?!\w)", normalized
+            ):
+                return NicheMatch(name=name, queries=definition["queries"], low_tag_confidence=False)
     words = [re.escape(word) for word in re.findall(r"[\w'-]+", niche) if len(word) > 1]
     if not words:
         raise ValueError("niche must include at least one searchable word")
@@ -234,6 +238,7 @@ class OSMDiscovery:
                     except (httpx.HTTPError, ValueError) as error:
                         last_error = error
         raise RuntimeError("Overpass discovery failed after configured retries") from last_error
+
 
     async def discover(self, area: str, niche_text: str, *, crm_phones: set[str] | None = None, crm_names: set[str] | None = None) -> tuple[list[Candidate], NicheMatch]:
         niche = resolve_niche(niche_text)
