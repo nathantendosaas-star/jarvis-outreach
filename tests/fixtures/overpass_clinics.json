@@ -1,0 +1,9 @@
+{
+  "elements": [
+    {"type":"node","id":1,"lat":0.31,"lon":32.58,"tags":{"name":"Kampala Care Clinic","phone":"0701234567","website":"https://care.example","addr:city":"Kampala"}},
+    {"type":"way","id":2,"center":{"lat":0.3101,"lon":32.5801},"tags":{"name":"Kampala Care Clinic","phone":"+256 701 234 567","website":"https://care.example"}},
+    {"type":"node","id":3,"lat":0.32,"lon":32.59,"tags":{"name":"Closed Clinic","phone":"0701999999","disused":"yes"}},
+    {"type":"node","id":4,"lat":0.33,"lon":32.60,"timestamp":"2020-01-01T00:00:00Z","tags":{"name":"Old Dental Centre","contact:phone":"0755123456","facebook":"old-dental"}},
+    {"type":"node","id":5,"lat":0.34,"lon":32.61,"tags":{"name":"No Contact Clinic"}}
+  ]
+}
