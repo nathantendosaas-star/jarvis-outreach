@@ -4,7 +4,7 @@ Human-reviewed lead acquisition for Kampala businesses. It discovers and audits 
 
 ## Status
 
-Phases 0–3 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, website auditing, structured Gemini research, deterministic evidence gates, and `leads_draft.md` rendering. Review, pain, drafting, and outreach stages are still to come.
+Phases 0–4 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, website auditing, structured Gemini research, deterministic evidence gates, adversarial review, and CRM routing. Pain, drafting, and outreach stages are still to come.
 
 ## Before any workflow run
 
@@ -57,6 +57,16 @@ python -m engine.run research --brief brief.json
 ```
 
 The stage sends only compact, code-produced evidence rows to Gemini, validates the structured response, drops invented signal keys, enforces the three-independent-signal rule (plus a USD pathway when applicable), writes accepted verdicts to the `Research` tab, and renders `work/leads_draft.md`. Gemini is never given raw HTML or page text.
+
+## Phase 4 review
+
+Run the reviewer after research:
+
+```sh
+python -m engine.run review --brief brief.json
+```
+
+The reviewer receives a code-generated verification pack. Code checks Uganda phone validity, existence signals, verified WhatsApp presence, and duplicates before routing approved records to `CRM`; uncertain records go to `Holding`, and rejected records are logged in `Rejected`.
 
 ## Phase 2 audit
 
