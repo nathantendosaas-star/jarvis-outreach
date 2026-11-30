@@ -16,6 +16,7 @@ from .audit import audit_many
 from .gates import apply_research_gates
 from .gemini import call
 from .render_md import write_leads_draft
+from .review import route_reviews
 from .sheets import GoogleSheets, SHEETS
 
 
@@ -112,6 +113,21 @@ class ResearchResponse(RootModel[list[ResearchItem]]):
     pass
 
 
+class ReviewerItem(BaseModel):
+    id: str
+    verdict: str
+    failed_gate: str | None = None
+    tier: str = ""
+    decision_maker: str = ""
+    outreach_angle: str = "whatsapp"
+    evidence_summary: list[str] = Field(default_factory=list)
+    reason: str = ""
+
+
+class ReviewerResponse(RootModel[list[ReviewerItem]]):
+    pass
+
+
 def _compact_research_rows(candidates: list[dict[str, str]], evidence: list[dict[str, str]]) -> tuple[str, dict[str, dict[str, str]]]:
     evidence_by_id = {row.get("lead_id", ""): row for row in evidence}
     candidates_by_id = {row.get("lead_id", ""): row for row in candidates}
@@ -165,9 +181,41 @@ async def research(args: argparse.Namespace) -> None:
     print(json.dumps({"stage": "Research", "status": "complete", **counts, "invalid_signals": gated.invalid_signals, "rejected_for_budget": gated.rejected_for_budget}))
 
 
+async def review(args: argparse.Namespace) -> None:
+    brief = _brief_from_args(args.brief)
+    if args.dry_run:
+        print(json.dumps({"stage": "Review", "status": "dry-run", "approved": 0, "holding": 0, "rejected": 0}))
+        return
+    settings = Settings.from_env(require_runtime_secrets=True)
+    client = GoogleSheets(settings.sheet_id or "", settings.service_account_json or "")
+    def records(rows: list[list[str]]) -> list[dict[str, str]]:
+        return [dict(zip(rows[0], row)) for row in rows[1:] if row]
+    candidate_rows, evidence_rows, research_rows, crm_rows = (client.read_rows(name) for name in ("Candidates", "Evidence", "Research", "CRM"))
+    candidates = {row["lead_id"]: row for row in records(candidate_rows)[0:] if row.get("run_id") == brief.run_id}
+    evidence = {row["lead_id"]: row for row in records(evidence_rows) if row.get("lead_id")}
+    research = [row for row in records(research_rows) if row.get("run_id") == brief.run_id and row.get("verdict") in {"Qualified", "Unverified"}]
+    leads = {lead_id: {**candidates.get(lead_id, {}), **evidence.get(lead_id, {}), **research_row} for lead_id, research_row in ((row["lead_id"], row) for row in research)}
+    if not leads:
+        raise SystemExit("No Qualified or Unverified research rows found")
+    verification_lines = []
+    for lead_id, row in leads.items():
+        phone, phone_type, wa_possible = __import__("engine.discover", fromlist=["normalize_phone"]).normalize_phone(row.get("phone", ""))
+        verification_lines.append("|".join([lead_id, str(row.get("status_code", "") in {"200", "301", "302"}).lower(), str(bool(row.get("website"))).lower(), str(bool(phone)).lower(), phone_type or "-", str(wa_possible and row.get("wa_link") == "true").lower(), str(bool(row.get("social_link_present") or row.get("social"))).lower(), row.get("osm_last_edit", "-"), "false", "1"]))
+    prompt = Path(__file__).parents[1] / "prompts/lead_reviewer.md"
+    payload = brief.prompt_data() + "\n<VERIFICATION_PACK>\nid|site_live_now|domain_resolves|phone_valid_ug|phone_type|wa_possible|social_link_present|osm_age_months|dupe_match|source_count\n" + "\n".join(verification_lines) + "\n</VERIFICATION_PACK>\n<LEADS>\n" + json.dumps(list(leads.values()), separators=(",", ":")) + "\n</LEADS>"
+    response = call(prompt.read_text(encoding="utf-8"), payload, ReviewerResponse, model=settings.gemini_model_main, api_key=settings.gemini_api_key)
+    existing = records(crm_rows) if len(crm_rows) > 1 else []
+    routed = route_reviews([item.model_dump() for item in response.root], leads, existing, niche=brief.niche, price=str(brief.price), currency=brief.currency)
+    client.append_rows("CRM", routed.crm)
+    client.append_rows("Holding", routed.holding)
+    client.append_rows("Rejected", routed.rejected)
+    counts = {"approved": len(routed.crm), "holding": len(routed.holding), "rejected": len(routed.rejected)}
+    print(json.dumps({"stage": "Review", "status": "complete", **counts}))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m engine.run")
-    parser.add_argument("stage", choices=["init-sheet", "discover", "audit", "research"])
+    parser.add_argument("stage", choices=["init-sheet", "discover", "audit", "research", "review"])
     parser.add_argument("--brief", help="Path to a local brief JSON file")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--fixture", help="Overpass JSON fixture for dry runs")
@@ -180,6 +228,8 @@ def main() -> None:
         asyncio.run(audit(args))
     if args.stage == "research":
         asyncio.run(research(args))
+    if args.stage == "review":
+        asyncio.run(review(args))
 
 
 if __name__ == "__main__":
