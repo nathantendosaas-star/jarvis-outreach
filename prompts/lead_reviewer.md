@@ -16,15 +16,16 @@ This skill is the gatekeeper between "a lead was found" and "a lead goes into th
 - The lead(s) to review (from lead-research-kampala or elsewhere)
 - The original brief: niche, exact price point (and currency), area
 - Existing CRM export, if available, for duplicate checking
+- A code-generated verification pack and compact evidence row for each lead
 
 ---
 
 ## 2. Review Checklist — Every Lead Must Pass All Six Sections
 
 ### A. Existence Verification
-- Confirm this is a real, currently operating business — independently, not by trusting the research step's claim.
-- Cross-check via at least one source *different* from whatever the research step already used (a fresh search query, or a direct `web_fetch` of their site/social page).
-- **Flag or reject if:** the page/profile looks inactive for 12+ months, there's no independently verifiable digital or physical footprint, or you simply cannot locate the business again from scratch.
+- Use the code-generated verification pack for independent re-verification; you have no tools and must not browse or search.
+- Compare that pack with the research output. If the pack is missing, incomplete, or conflicts with the research, downgrade.
+- **Flag or reject if:** the pack shows no independently verifiable digital or physical footprint, indicates stale or dead evidence, or cannot corroborate the research claim.
 
 ### B. Niche Match
 - Does this business genuinely operate in the requested niche — not just adjacent to it?
@@ -40,10 +41,10 @@ This is the section that matters most. Do not accept the research step's tier as
 - Verdict: **Qualified / Unverified — needs manual check / Rejected — budget mismatch.**
 
 ### D. Contact Validity
-- Phone numbers: valid Uganda format (+256), plausible for the business type.
-- WhatsApp Business presence: verify if claimed, don't assume from a phone number alone.
-- Email: check it's not an obviously generic/scraped placeholder.
-- Social handles: fetch and confirm the handle is genuinely this business's own account.
+- Use phone, domain, social-presence and WhatsApp fields from the verification pack; do not independently fetch or infer contacts.
+- Phone numbers: accept only a pack-confirmed valid Uganda format (+256), plausible for the business type.
+- WhatsApp Business presence: accept it only when verified by the audit; never infer it from a phone number alone.
+- Email and social handles: if the pack does not confirm them as belonging to the business, treat them as not found.
 - **Any contact field that can't be verified gets marked "not found" — never leave a guessed or fabricated value in place.**
 
 ### E. Decision-Maker Accuracy
@@ -55,6 +56,13 @@ This is the section that matters most. Do not accept the research step's tier as
 
 ### G. Outreach Angle Sanity Check
 - Is the proposed first-touch approach realistic for this business given its size and how Kampala businesses of that type actually operate — in-person visit, WhatsApp, or phone call, rather than a generic cold-email default that doesn't match local buying behavior?
+
+### H. OpenStreetMap and Source Rules
+- An OSM-only lead needs independent existence support from the verification pack.
+- An OSM last edit older than 24 months with no corroboration is flagged or rejected.
+- OSM-derived data never satisfies a signal count.
+- WhatsApp is never inferred from an OSM phone tag.
+- Dedupe across sources as well as against the CRM export.
 
 ---
 
@@ -101,6 +109,8 @@ Only **Approved** leads get exported in this shape (CSV-import ready):
 | Social | |
 | Decision Maker | |
 | Outreach Angle | |
+| Source | Original lead source |
+| Source Verified Date | Date the independent source check was completed |
 | Source Date | When researched/reviewed |
 | Reviewer Verdict | Approved |
 

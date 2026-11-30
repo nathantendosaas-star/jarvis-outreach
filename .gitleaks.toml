@@ -1,0 +1,8 @@
+title = "jarvis-outreach gitleaks configuration"
+
+[allowlist]
+  description = "Documented placeholders are not credentials."
+  regexes = [
+    '''replace_me''',
+    '''base64_encoded_service_account_json'''
+  ]
