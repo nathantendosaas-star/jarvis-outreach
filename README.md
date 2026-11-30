@@ -4,7 +4,7 @@ Human-reviewed lead acquisition for Kampala businesses. It discovers and audits 
 
 ## Status
 
-Phases 0–5 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, website auditing, structured Gemini research, deterministic evidence gates, adversarial review, CRM routing, and evidence-backed pain-point packs. Drafting and outreach remain human-reviewed.
+Phases 0–6 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, website auditing, structured Gemini research, deterministic evidence gates, adversarial review, CRM routing, evidence-backed pain-point packs, and human-reviewable outreach drafts. The engine never sends messages.
 
 ## Before any workflow run
 
@@ -77,6 +77,16 @@ python -m engine.run pain --brief brief.json
 ```
 
 The stage builds compact `E:`/`G:`/`R:`/`C:` evidence packs from audited fields, ranks same-run comparables, and sends one structured batch to Gemini with `prompts/pain_points.md`. Citations are checked against the pack; unsupported or duplicate-theme points are dropped. Raw review text is used only in memory and is never stored in Sheets. Leads with thin evidence are written to `Review` as `manual review`; validated JSON is stored in the `Pain` tab for the drafting stage.
+
+## Phase 6 drafts
+
+Run drafting after pain review:
+
+```sh
+python -m engine.run draft --brief brief.json
+```
+
+The drafter sends one batched, structured request using `prompts/outreach_style.md`, then enforces banned-phrase, repeated-opening, unsupported-number, and DoNotContact checks in code. It creates `wa.me` and `mailto` links but never sends anything. Valid drafts are written to `Review` with status `ready`; a person verifies the observation and edits before sending.
 
 ## Phase 2 audit
 

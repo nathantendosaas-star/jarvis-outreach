@@ -18,6 +18,7 @@ from .gemini import call
 from .render_md import write_leads_draft
 from .review import route_reviews
 from .pain_evidence import build_pain_packs, validate_pain_results
+from .drafts import channel_for, contact_links, validate_drafts
 from .sheets import GoogleSheets, SHEETS
 
 
@@ -154,6 +155,22 @@ class PainResponse(RootModel[list[PainItem]]):
     pass
 
 
+class DraftItem(BaseModel):
+    lead_id: str
+    channel: str
+    register: str = "formal"
+    m1: str
+    f1: str = ""
+    f2: str = ""
+    subject: str | None = None
+    verify_before_send: str = ""
+    send_notes: str = ""
+
+
+class DraftResponse(RootModel[list[DraftItem]]):
+    pass
+
+
 def _compact_research_rows(candidates: list[dict[str, str]], evidence: list[dict[str, str]]) -> tuple[str, dict[str, dict[str, str]]]:
     evidence_by_id = {row.get("lead_id", ""): row for row in evidence}
     candidates_by_id = {row.get("lead_id", ""): row for row in candidates}
@@ -282,9 +299,83 @@ async def pain(args: argparse.Namespace) -> None:
     print(json.dumps({"stage": "Pain", "status": "complete", "packs": len(packs), "manual_review": len(manual_rows), "stored": len(results)}))
 
 
+async def draft(args: argparse.Namespace) -> None:
+    brief = _brief_from_args(args.brief)
+    if args.dry_run:
+        print(json.dumps({"stage": "Draft", "status": "dry-run", "drafts": 0, "skipped": 0}))
+        return
+    settings = Settings.from_env(require_runtime_secrets=True)
+    client = GoogleSheets(settings.sheet_id or "", settings.service_account_json or "")
+
+    def records(rows: list[list[str]]) -> list[dict[str, str]]:
+        return [dict(zip(rows[0], row)) for row in rows[1:] if row]
+
+    candidate_rows, pain_rows, crm_rows, dnc_rows = (client.read_rows(name) for name in ("Candidates", "Pain", "CRM", "DoNotContact"))
+    candidates = {row.get("lead_id", ""): row for row in records(candidate_rows) if row.get("run_id") == brief.run_id}
+    pains = {row.get("lead_id", ""): row for row in records(pain_rows) if row.get("run_id") == brief.run_id}
+    crm = records(crm_rows)
+    dnc = records(dnc_rows)
+    blocked = {str(row.get("phone", "")) for row in dnc} | {str(row.get("email", "")) for row in dnc} | {str(row.get("name", "")).casefold() for row in dnc}
+    inputs: dict[str, str] = {}
+    payload_rows: list[str] = []
+    eligible: list[dict[str, str]] = []
+    for lead_id, pain_row in pains.items():
+        try:
+            pain_json = json.loads(pain_row.get("json", "{}"))
+        except json.JSONDecodeError:
+            continue
+        if pain_json.get("thin_evidence"):
+            continue
+        candidate = candidates.get(lead_id, {})
+        name = candidate.get("name", lead_id)
+        match = next((row for row in crm if row.get("Name", "").casefold() == name.casefold()), None)
+        if not match or match.get("Reviewer Verdict") != "Approved":
+            continue
+        phone, email = match.get("Phone", ""), match.get("Email", "")
+        if phone in blocked or email in blocked or name.casefold() in blocked:
+            continue
+        channel = channel_for(match.get("Outreach Angle", ""), phone, email)
+        recipient = match.get("Decision Maker", "Owner/Proprietor") or "unknown"
+        register = "formal" if any(word in recipient.casefold() for word in ("doctor", "director", "head", "lawyer", "manager")) else "casual"
+        source = match.get("Source", "OSM")
+        row = {"lead_id": lead_id, "name": name, "area": candidate.get("area", brief.area), "recipient": recipient,
+               "register": register, "channel": channel, "source": source, "phone": phone, "email": email,
+               "pain": json.dumps(pain_json, separators=(",", ":"))}
+        eligible.append(row)
+        inputs[lead_id] = json.dumps(row, separators=(",", ":"))
+        payload_rows.append("LEAD {lead_id} | {name} | {area} | recipient={recipient} | register={register}\nCHANNEL: primary={channel} | fallback=none\nSOURCE: {source}\nPAIN: {pain}".format(**row))
+    if not eligible:
+        raise SystemExit("No eligible non-thin approved leads found for drafting")
+    sender = "SENDER: name={name} | business={business} | city={city} | what_i_do={what_i_do}".format(
+        name=os.getenv("SENDER_NAME", ""), business=os.getenv("SENDER_BUSINESS", ""),
+        city=os.getenv("SENDER_CITY", "Kampala"), what_i_do=os.getenv("SENDER_WHAT_I_DO", brief.offer))
+    hook = os.getenv("OUTREACH_HOOK", "a short written list of what I found, with a few quick fixes")
+    system_prompt = Path(__file__).parents[1] / "prompts/outreach_style.md"
+    payload = sender + "\nBRIEF: " + brief.prompt_data() + "\nHOOK: " + hook + "\n<DRAFT_INPUTS>\n" + "\n\n".join(payload_rows) + "\n</DRAFT_INPUTS>"
+    response = call(system_prompt.read_text(encoding="utf-8"), payload, DraftResponse, model=settings.gemini_model_main, api_key=settings.gemini_api_key, temperature=0.7)
+    drafts = [item.model_dump() for item in response.root]
+    offenders = validate_drafts(drafts, {**inputs, "sender": sender, "brief": brief.prompt_data()})
+    if offenders:
+        retry_payload = payload + "\n<REVISION>Rewrite only these lead IDs to fix banned phrases, unsupported numbers, or repeated openings: " + ",".join(offenders) + ". Return the complete batch JSON.</REVISION>"
+        retry = call(system_prompt.read_text(encoding="utf-8"), retry_payload, DraftResponse, model=settings.gemini_model_main, api_key=settings.gemini_api_key, temperature=0.7)
+        revised = [item.model_dump() for item in retry.root]
+        if not validate_drafts(revised, {**inputs, "sender": sender, "brief": brief.prompt_data()}):
+            drafts = revised
+    by_id = {item["lead_id"]: item for item in drafts}
+    review_rows: list[list[str]] = []
+    for row in eligible:
+        item = by_id.get(row["lead_id"])
+        if not item or validate_drafts([item], {**inputs, "sender": sender, "brief": brief.prompt_data()}):
+            continue
+        wa, mailto = contact_links(row.get("phone", ""), row.get("email", ""), item.get("m1", ""))
+        review_rows.append([row["lead_id"], row["name"], item.get("channel", row["channel"]), row["pain"], item.get("m1", ""), json.dumps({"f1": item.get("f1", ""), "f2": item.get("f2", "")}, separators=(",", ":")), wa, mailto, "ready"])
+    client.append_rows("Review", review_rows)
+    print(json.dumps({"stage": "Draft", "status": "complete", "drafts": len(review_rows), "skipped": len(eligible) - len(review_rows)}))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m engine.run")
-    parser.add_argument("stage", choices=["init-sheet", "discover", "audit", "research", "review", "pain"])
+    parser.add_argument("stage", choices=["init-sheet", "discover", "audit", "research", "pain", "draft"])
     parser.add_argument("--brief", help="Path to a local brief JSON file")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--fixture", help="Overpass JSON fixture for dry runs")
@@ -301,6 +392,8 @@ def main() -> None:
         asyncio.run(review(args))
     if args.stage == "pain":
         asyncio.run(pain(args))
+    if args.stage == "draft":
+        asyncio.run(draft(args))
 
 
 if __name__ == "__main__":
