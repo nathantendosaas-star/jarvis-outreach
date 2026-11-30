@@ -24,6 +24,24 @@ def test_unknown_niche_uses_safe_name_regex():
     assert "roofing" in niche.queries[0]["regex"]
 
 
+def test_legal_niche_matches_specific_terms_without_matching_generic_company():
+    legal = resolve_niche("law firms in Kampala")
+    assert legal.name == "law offices"
+    assert legal.low_tag_confidence is False
+
+    unrelated = resolve_niche("roofing companies")
+    assert unrelated.name == "roofing companies"
+    assert unrelated.low_tag_confidence is True
+    assert unrelated.queries[0]["key"] == "name"
+
+
+def test_niche_alias_matching_uses_word_boundaries():
+    legal = resolve_niche("legal advocates")
+    assert legal.name == "law offices"
+    unrelated = resolve_niche("flooring contractors")
+    assert unrelated.low_tag_confidence is True
+
+
 def test_phone_normalization_marks_only_mobile_as_wa_possible():
     phone, kind, wa_possible = normalize_phone("0701234567")
     assert phone == "+256701234567"
