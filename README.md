@@ -4,7 +4,7 @@ Human-reviewed lead acquisition for Kampala businesses. It discovers and audits 
 
 ## Status
 
-Phase 0 provides configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, and offline tests. The discovery and outreach stages are intentionally not runnable yet.
+Phases 0–2 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, and a polite asynchronous website audit. Research, review, pain, drafting, and outreach stages are still to come.
 
 ## Before any workflow run
 
@@ -47,3 +47,13 @@ python -m engine.run init-sheet
 - [Overpass API query documentation](https://dev.overpass-api.de/overpass-doc/en/)
 
 Later phases add the remaining verified references before their clients are implemented.
+
+## Phase 2 audit
+
+After discovery, audit the candidates for a run with:
+
+```sh
+python -m engine.run audit --brief brief.json
+```
+
+The audit honors `robots.txt`, captures failures such as timeouts and HTTP 403/5xx responses, extracts compact HTML signals, and only calls PageSpeed when `PAGESPEED_API_KEY` is configured. It does not scrape social networks and never writes raw page content to Sheets or logs. Offline tests cover the parser and HTTP behavior; this environment does not include Python, so tests must be run in CI or a local Python 3.12 environment.

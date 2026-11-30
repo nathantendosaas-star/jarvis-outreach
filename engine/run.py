@@ -9,6 +9,7 @@ from pathlib import Path
 from .brief import Brief
 from .config import Settings
 from .discover import OSMDiscovery, filter_elements
+from .audit import audit_many
 from .sheets import GoogleSheets, SHEETS
 
 
@@ -61,9 +62,34 @@ async def discover(args: argparse.Namespace) -> None:
     print(json.dumps({"stage": "Discover", "status": "complete", "candidates": len(candidates), "low_tag_confidence": niche.low_tag_confidence}))
 
 
+async def audit(args: argparse.Namespace) -> None:
+    brief = _brief_from_args(args.brief)
+    settings = Settings.from_env(require_runtime_secrets=False)
+    if args.dry_run:
+        fixture = Path(args.fixture or Path(__file__).parents[1] / "tests/fixtures/overpass_clinics.json")
+        candidates = filter_elements(json.loads(fixture.read_text(encoding="utf-8"))["elements"])
+        # Dry runs deliberately avoid network access; no-website records still exercise the stage contract.
+        evidence = [await audit_many([{"lead_id": item.lead_id, "website": None}], user_agent="dry-run@example.test") for item in candidates[:settings.wave_size]]
+        print(json.dumps({"stage": "Audit", "status": "dry-run", "audited": len(evidence)}))
+        return
+    if not settings.sheet_id or not settings.service_account_json:
+        raise SystemExit("SHEET_ID and GOOGLE_SERVICE_ACCOUNT_JSON are required for a live audit run")
+    client = GoogleSheets(settings.sheet_id, settings.service_account_json)
+    rows = client.read_rows("Candidates")
+    if not rows:
+        raise SystemExit("Candidates tab is empty; run discover first")
+    headers, data = rows[0], rows[1:]
+    index = {name: headers.index(name) for name in headers}
+    leads = [{key: row[pos] if pos < len(row) else "" for key, pos in index.items()} for row in data if row and row[index.get("run_id", 0)] == brief.run_id]
+    evidence = await audit_many(leads, user_agent=f"jarvis-outreach/0.1 ({settings.bot_contact})",
+                                concurrency=settings.audit_concurrency, pagespeed_key=settings.pagespeed_api_key)
+    client.append_rows("Evidence", [item.sheet_row() for item in evidence])
+    print(json.dumps({"stage": "Audit", "status": "complete", "audited": len(evidence)}))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m engine.run")
-    parser.add_argument("stage", choices=["init-sheet", "discover"])
+    parser.add_argument("stage", choices=["init-sheet", "discover", "audit"])
     parser.add_argument("--brief", help="Path to a local brief JSON file")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--fixture", help="Overpass JSON fixture for dry runs")
@@ -72,6 +98,8 @@ def main() -> None:
         init_sheet()
     if args.stage == "discover":
         asyncio.run(discover(args))
+    if args.stage == "audit":
+        asyncio.run(audit(args))
 
 
 if __name__ == "__main__":
