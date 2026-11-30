@@ -4,7 +4,7 @@ Human-reviewed lead acquisition for Kampala businesses. It discovers and audits 
 
 ## Status
 
-Phases 0–4 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, website auditing, structured Gemini research, deterministic evidence gates, adversarial review, and CRM routing. Pain, drafting, and outreach stages are still to come.
+Phases 0–5 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, website auditing, structured Gemini research, deterministic evidence gates, adversarial review, CRM routing, and evidence-backed pain-point packs. Drafting and outreach remain human-reviewed.
 
 ## Before any workflow run
 
@@ -67,6 +67,16 @@ python -m engine.run review --brief brief.json
 ```
 
 The reviewer receives a code-generated verification pack. Code checks Uganda phone validity, existence signals, verified WhatsApp presence, and duplicates before routing approved records to `CRM`; uncertain records go to `Holding`, and rejected records are logged in `Rejected`.
+
+## Phase 5 pain evidence
+
+Run the pain stage after review:
+
+```sh
+python -m engine.run pain --brief brief.json
+```
+
+The stage builds compact `E:`/`G:`/`R:`/`C:` evidence packs from audited fields, ranks same-run comparables, and sends one structured batch to Gemini with `prompts/pain_points.md`. Citations are checked against the pack; unsupported or duplicate-theme points are dropped. Raw review text is used only in memory and is never stored in Sheets. Leads with thin evidence are written to `Review` as `manual review`; validated JSON is stored in the `Pain` tab for the drafting stage.
 
 ## Phase 2 audit
 

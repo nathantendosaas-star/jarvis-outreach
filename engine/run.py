@@ -17,6 +17,7 @@ from .gates import apply_research_gates
 from .gemini import call
 from .render_md import write_leads_draft
 from .review import route_reviews
+from .pain_evidence import build_pain_packs, validate_pain_results
 from .sheets import GoogleSheets, SHEETS
 
 
@@ -128,6 +129,31 @@ class ReviewerResponse(RootModel[list[ReviewerItem]]):
     pass
 
 
+class PainPoint(BaseModel):
+    rank: int = 0
+    theme: str
+    claim: str
+    evidence: list[str] = Field(default_factory=list)
+    why_it_costs: str = ""
+    competitor_gap: str | None = None
+    verify_in_30s: str = ""
+    offer_link: str = ""
+    confidence: str = "medium"
+
+
+class PainItem(BaseModel):
+    lead_id: str
+    snapshot: str = ""
+    pain_points: list[PainPoint] = Field(default_factory=list)
+    avoid: list[str] = Field(default_factory=list)
+    thin_evidence: bool = False
+    notes: str = ""
+
+
+class PainResponse(RootModel[list[PainItem]]):
+    pass
+
+
 def _compact_research_rows(candidates: list[dict[str, str]], evidence: list[dict[str, str]]) -> tuple[str, dict[str, dict[str, str]]]:
     evidence_by_id = {row.get("lead_id", ""): row for row in evidence}
     candidates_by_id = {row.get("lead_id", ""): row for row in candidates}
@@ -213,9 +239,52 @@ async def review(args: argparse.Namespace) -> None:
     print(json.dumps({"stage": "Review", "status": "complete", **counts}))
 
 
+async def pain(args: argparse.Namespace) -> None:
+    brief = _brief_from_args(args.brief)
+    if args.dry_run:
+        print(json.dumps({"stage": "Pain", "status": "dry-run", "packs": 0, "manual_review": 0}))
+        return
+    settings = Settings.from_env(require_runtime_secrets=True)
+    client = GoogleSheets(settings.sheet_id or "", settings.service_account_json or "")
+
+    def records(rows: list[list[str]]) -> list[dict[str, str]]:
+        return [dict(zip(rows[0], row)) for row in rows[1:] if row]
+
+    candidate_rows, evidence_rows, crm_rows = (client.read_rows(name) for name in ("Candidates", "Evidence", "CRM"))
+    candidates = [row for row in records(candidate_rows) if row.get("run_id") == brief.run_id]
+    evidence = {row.get("lead_id", ""): row for row in records(evidence_rows) if row.get("lead_id")}
+    crm = records(crm_rows)
+    approved: list[dict[str, str]] = []
+    for candidate in candidates:
+        candidate_name = candidate.get("name", "").casefold()
+        candidate_phone = candidate.get("phone", "")
+        match = next((row for row in crm if row.get("Name", "").casefold() == candidate_name or (candidate_phone and candidate_phone in row.get("Phone", ""))), None)
+        if match and match.get("Reviewer Verdict", "") == "Approved":
+            approved.append({**candidate, **evidence.get(candidate.get("lead_id", ""), {}), "outreach_angle": match.get("Outreach Angle", "")})
+    if not approved:
+        raise SystemExit("No approved CRM leads found for this run")
+    angles = {row["lead_id"]: row.get("outreach_angle", "") for row in approved}
+    audited_pool = [{**candidate, **evidence.get(candidate.get("lead_id", ""), {})} for candidate in candidates]
+    packs = build_pain_packs(approved, evidence, angles=angles, comparison_pool=audited_pool)
+    prompt = Path(__file__).parents[1] / "prompts/pain_points.md"
+    payload = brief.prompt_data() + "\n<PAIN_PACKS>\n" + "\n\n".join(f"LEAD {pack.lead_id} | {pack.name}\n{pack.text}" for pack in packs) + "\n</PAIN_PACKS>"
+    response = call(prompt.read_text(encoding="utf-8"), payload, PainResponse, model=settings.gemini_model_main, api_key=settings.gemini_api_key)
+    results = validate_pain_results([item.model_dump() for item in response.root], packs)
+    result_by_id = {item["lead_id"]: item for item in results}
+    created = __import__("datetime").datetime.now(__import__("datetime").UTC).isoformat()
+    client.append_rows("Pain", [[brief.run_id, item["lead_id"], json.dumps(item, separators=(",", ":")), created] for item in results])
+    manual_rows = []
+    for lead in approved:
+        item = result_by_id.get(lead["lead_id"], {"thin_evidence": True, "pain_points": []})
+        if item.get("thin_evidence"):
+            manual_rows.append([lead["lead_id"], lead.get("name", ""), "", "", "", "", "", "", "manual review"])
+    client.append_rows("Review", manual_rows)
+    print(json.dumps({"stage": "Pain", "status": "complete", "packs": len(packs), "manual_review": len(manual_rows), "stored": len(results)}))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m engine.run")
-    parser.add_argument("stage", choices=["init-sheet", "discover", "audit", "research", "review"])
+    parser.add_argument("stage", choices=["init-sheet", "discover", "audit", "research", "review", "pain"])
     parser.add_argument("--brief", help="Path to a local brief JSON file")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--fixture", help="Overpass JSON fixture for dry runs")
@@ -230,6 +299,8 @@ def main() -> None:
         asyncio.run(research(args))
     if args.stage == "review":
         asyncio.run(review(args))
+    if args.stage == "pain":
+        asyncio.run(pain(args))
 
 
 if __name__ == "__main__":
