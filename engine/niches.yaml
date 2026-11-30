@@ -1,0 +1,25 @@
+hospitals clinics:
+  aliases: [hospital, hospitals, clinic, clinics, doctor, doctors, dentist, dentists]
+  queries:
+    - {key: amenity, values: [hospital, clinic, doctors, dentist]}
+    - {key: healthcare, values: ["*"]}
+schools:
+  aliases: [school, schools, college, colleges, kindergarten, kindergartens]
+  queries:
+    - {key: amenity, values: [school, kindergarten, college]}
+hotels:
+  aliases: [hotel, hotels, guesthouse, guesthouses, hostel, hostels]
+  queries:
+    - {key: tourism, values: [hotel, guest_house, hostel]}
+restaurants:
+  aliases: [restaurant, restaurants, cafe, cafes]
+  queries:
+    - {key: amenity, values: [restaurant, cafe]}
+garages:
+  aliases: [garage, garages, car repair, auto repair]
+  queries:
+    - {key: shop, values: [car_repair, car]}
+law offices:
+  aliases: [law, lawyer, lawyers, office, offices, company, companies]
+  queries:
+    - {key: office, values: [lawyer, company]}
