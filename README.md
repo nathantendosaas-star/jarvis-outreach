@@ -1,0 +1,47 @@
+# Jarvis Outreach
+
+Human-reviewed lead acquisition for Kampala businesses. It discovers and audits public business information, drafts evidence-based outreach, and **never sends a message automatically**.
+
+## Status
+
+Phase 0 provides configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, and offline tests. The discovery and outreach stages are intentionally not runnable yet.
+
+## Before any workflow run
+
+1. Make the GitHub repository private. Workflow logs and artifacts must never be exposed publicly.
+2. Create a Google Cloud project and enable Google Sheets API and PageSpeed Insights API. Enable Places only if you explicitly choose billing-backed enrichment.
+3. Create a service account, share one spreadsheet with its service-account email as an Editor, then store its base64-encoded JSON in GitHub Secret `GOOGLE_SERVICE_ACCOUNT_JSON`. Store the spreadsheet ID as Secret `SHEET_ID`.
+4. Create a Gemini API key in Google AI Studio; store it as GitHub Secret `GEMINI_API_KEY`. Configure model IDs in GitHub Variables `GEMINI_MODEL_MAIN` and `GEMINI_MODEL_LITE`.
+5. Copy `.env.example` to `.env` for local work. Do not commit `.env` or paste its values into chat.
+
+## Local setup
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+pre-commit install
+pytest
+python -m engine.run init-sheet
+```
+
+`init-sheet` creates or updates the expected tabs and headers in one spreadsheet. It requires `SHEET_ID` and a base64-encoded `GOOGLE_SERVICE_ACCOUNT_JSON`; it never logs either value.
+
+## Configuration ownership
+
+| Variable | Location | Secret |
+| --- | --- | --- |
+| `GEMINI_API_KEY`, `PAGESPEED_API_KEY`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `SHEET_ID` | GitHub Secrets / local `.env` | Yes |
+| `GEMINI_MODEL_MAIN`, `GEMINI_MODEL_LITE`, Overpass URL and limits | GitHub Variables / local `.env` | No |
+| `APP_PASSWORD`, `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_WORKFLOW`, `SHEET_URL` | Vercel environment | Yes except repo/workflow/sheet URL |
+| `BOT_CONTACT` | GitHub Variable / local `.env` | No |
+
+## Verified implementation references
+
+- [Vercel FastAPI](https://vercel.com/docs/frameworks/backend/fastapi)
+- [Vercel Python runtime](https://vercel.com/docs/functions/runtimes/python)
+- [Google Sheets batch updates](https://developers.google.com/workspace/sheets/api/guides/batch)
+- [Google Sheets values.batchUpdate](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/batchUpdate)
+- [PageSpeed Insights API](https://developers.google.com/speed/docs/insights/v5/get-started)
+
+Later phases add the remaining verified references before their clients are implemented.
