@@ -4,12 +4,18 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 from pathlib import Path
+
+from pydantic import BaseModel, RootModel, Field
 
 from .brief import Brief
 from .config import Settings
 from .discover import OSMDiscovery, filter_elements
 from .audit import audit_many
+from .gates import apply_research_gates
+from .gemini import call
+from .render_md import write_leads_draft
 from .sheets import GoogleSheets, SHEETS
 
 
@@ -87,9 +93,81 @@ async def audit(args: argparse.Namespace) -> None:
     print(json.dumps({"stage": "Audit", "status": "complete", "audited": len(evidence)}))
 
 
+class ResearchSignal(BaseModel):
+    key: str
+    type: str = ""
+
+
+class ResearchItem(BaseModel):
+    id: str
+    tier: str
+    verdict: str
+    signals: list[ResearchSignal] = Field(default_factory=list)
+    niche_fit: int = 0
+    reach: int = 0
+    reason: str = ""
+
+
+class ResearchResponse(RootModel[list[ResearchItem]]):
+    pass
+
+
+def _compact_research_rows(candidates: list[dict[str, str]], evidence: list[dict[str, str]]) -> tuple[str, dict[str, dict[str, str]]]:
+    evidence_by_id = {row.get("lead_id", ""): row for row in evidence}
+    candidates_by_id = {row.get("lead_id", ""): row for row in candidates}
+    merged: dict[str, dict[str, str]] = {}
+    fields = ("id", "name", "area", "status", "ps", "lcp", "year", "cta", "wa", "wa_possible",
+              "fb_age", "branches", "rating", "reviews", "last_review", "kw", "src", "osm_age")
+    rows = []
+    for lead_id, candidate in candidates_by_id.items():
+        audit_row = evidence_by_id.get(lead_id, {})
+        merged_row = {**candidate, **audit_row}
+        merged[lead_id] = merged_row
+        values = {
+            "id": lead_id, "name": candidate.get("name", "-"), "area": candidate.get("area", "-"),
+            "status": audit_row.get("status_code", "no_web"), "ps": audit_row.get("ps_mobile", "-"),
+            "lcp": audit_row.get("lcp", "-"), "year": audit_row.get("copyright_year", "-"),
+            "cta": audit_row.get("cta", "-"), "wa": audit_row.get("wa_link", "-"),
+            "wa_possible": candidate.get("wa_possible", "-"), "fb_age": audit_row.get("social_last_post", "-"),
+            "branches": audit_row.get("branches", "-"), "rating": audit_row.get("rating", "-"),
+            "reviews": audit_row.get("reviews", "-"), "last_review": audit_row.get("last_review", "-"),
+            "kw": audit_row.get("keyword_flags", "-"), "src": candidate.get("source", "OSM"),
+            "osm_age": candidate.get("osm_last_edit", "-"),
+        }
+        rows.append("|".join(str(values[field] or "-") for field in fields))
+    return "id|name|area|status|ps|lcp|year|cta|wa|wa_possible|fb_age|branches|rating|reviews|last_review|kw|src|osm_age\n" + "\n".join(rows), merged
+
+
+async def research(args: argparse.Namespace) -> None:
+    brief = _brief_from_args(args.brief)
+    if args.dry_run:
+        print(json.dumps({"stage": "Research", "status": "dry-run", "qualified": 0, "unverified": 0, "rejected": 0}))
+        return
+    settings = Settings.from_env(require_runtime_secrets=True)
+    client = GoogleSheets(settings.sheet_id or "", settings.service_account_json or "")
+    candidate_rows, evidence_rows = client.read_rows("Candidates"), client.read_rows("Evidence")
+    if len(candidate_rows) < 2:
+        raise SystemExit("Candidates tab is empty; run discover first")
+    def records(rows: list[list[str]]) -> list[dict[str, str]]:
+        return [dict(zip(rows[0], row)) for row in rows[1:] if row]
+    candidates = [row for row in records(candidate_rows) if row.get("run_id") == brief.run_id]
+    evidence = records(evidence_rows) if len(evidence_rows) > 1 else []
+    payload_rows, evidence_by_id = _compact_research_rows(candidates, evidence)
+    prompt = Path(__file__).parents[1] / "prompts/lead_research.md"
+    response = call(prompt.read_text(encoding="utf-8"), brief.prompt_data() + "\n<FIELD_ROWS>\n" + payload_rows + "\n</FIELD_ROWS>", ResearchResponse, model=settings.gemini_model_main, api_key=settings.gemini_api_key)
+    raw_results = [item.model_dump() for item in response.root]
+    gated = apply_research_gates(raw_results, evidence_by_id, currency=brief.currency)
+    client.append_rows("Research", [[brief.run_id, item.get("id", ""), item.get("tier", ""), item.get("verdict", ""), json.dumps(item.get("signals", []), separators=(",", ":")), str(item.get("niche_fit", "")), str(item.get("reach", ""))] for item in gated.results])
+    output = Path("work/leads_draft.md")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    write_leads_draft(output, gated.results, evidence_by_id, rejected_for_budget=gated.rejected_for_budget)
+    counts = {status: sum(item.get("verdict") == status for item in gated.results) for status in ("Qualified", "Unverified", "Rejected")}
+    print(json.dumps({"stage": "Research", "status": "complete", **counts, "invalid_signals": gated.invalid_signals, "rejected_for_budget": gated.rejected_for_budget}))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m engine.run")
-    parser.add_argument("stage", choices=["init-sheet", "discover", "audit"])
+    parser.add_argument("stage", choices=["init-sheet", "discover", "audit", "research"])
     parser.add_argument("--brief", help="Path to a local brief JSON file")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--fixture", help="Overpass JSON fixture for dry runs")
@@ -100,6 +178,8 @@ def main() -> None:
         asyncio.run(discover(args))
     if args.stage == "audit":
         asyncio.run(audit(args))
+    if args.stage == "research":
+        asyncio.run(research(args))
 
 
 if __name__ == "__main__":

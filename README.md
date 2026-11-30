@@ -4,7 +4,7 @@ Human-reviewed lead acquisition for Kampala businesses. It discovers and audits 
 
 ## Status
 
-Phases 0–2 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, and a polite asynchronous website audit. Research, review, pain, drafting, and outreach stages are still to come.
+Phases 0–3 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, website auditing, structured Gemini research, deterministic evidence gates, and `leads_draft.md` rendering. Review, pain, drafting, and outreach stages are still to come.
 
 ## Before any workflow run
 
@@ -47,6 +47,16 @@ python -m engine.run init-sheet
 - [Overpass API query documentation](https://dev.overpass-api.de/overpass-doc/en/)
 
 Later phases add the remaining verified references before their clients are implemented.
+
+## Phase 3 research
+
+After auditing, run the researcher stage for the same brief:
+
+```sh
+python -m engine.run research --brief brief.json
+```
+
+The stage sends only compact, code-produced evidence rows to Gemini, validates the structured response, drops invented signal keys, enforces the three-independent-signal rule (plus a USD pathway when applicable), writes accepted verdicts to the `Research` tab, and renders `work/leads_draft.md`. Gemini is never given raw HTML or page text.
 
 ## Phase 2 audit
 
