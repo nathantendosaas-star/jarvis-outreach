@@ -4,7 +4,7 @@ Human-reviewed lead acquisition for Kampala businesses. It discovers and audits 
 
 ## Status
 
-Phases 0–6 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, website auditing, structured Gemini research, deterministic evidence gates, adversarial review, CRM routing, evidence-backed pain-point packs, and human-reviewable outreach drafts. The engine never sends messages.
+Phases 0–7 provide configuration validation, Sheets schema initialization, log redaction, adapted no-tools Gemini prompts, OSM discovery, website auditing, structured Gemini research, deterministic evidence gates, adversarial review, CRM routing, evidence-backed pain-point packs, human-reviewable outreach drafts, and a guarded GitHub Actions pipeline. The engine never sends messages.
 
 ## Before any workflow run
 
@@ -87,6 +87,10 @@ python -m engine.run draft --brief brief.json
 ```
 
 The drafter sends one batched, structured request using `prompts/outreach_style.md`, then enforces banned-phrase, repeated-opening, unsupported-number, and DoNotContact checks in code. It creates `wa.me` and `mailto` links but never sends anything. Valid drafts are written to `Review` with status `ready`; a person verifies the observation and edits before sending.
+
+## Phase 7 GitHub Actions run
+
+The `Lead acquisition run` workflow is started from the Actions tab with a unique `run_id`, offer, niche, area, price, currency, and lead count. It checks that the repository is private before checking out code, runs `1 Discover` through `6 Draft` under a single 30-minute concurrency lock, and uploads only stage timings for 14 days. Configure the secrets and repository variables listed in `.env.example`; workflow inputs are passed through environment variables and are not embedded in shell commands.
 
 ## Phase 2 audit
 
