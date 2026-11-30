@@ -34,6 +34,9 @@ class Settings:
     gemini_api_key: str | None
     gemini_model_main: str | None
     gemini_model_lite: str | None
+    overpass_url: str
+    overpass_alternate_urls: list[str]
+    nominatim_url: str
 
     @classmethod
     def from_env(cls, *, require_runtime_secrets: bool = False) -> "Settings":
@@ -49,6 +52,9 @@ class Settings:
             gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
             gemini_model_main=os.getenv("GEMINI_MODEL_MAIN") or None,
             gemini_model_lite=os.getenv("GEMINI_MODEL_LITE") or None,
+            overpass_url=os.getenv("OVERPASS_URL", "https://overpass-api.de/api/interpreter"),
+            overpass_alternate_urls=[url.strip() for url in os.getenv("OVERPASS_ALTERNATE_URLS", "").split(",") if url.strip()],
+            nominatim_url=os.getenv("NOMINATIM_URL", "https://nominatim.openstreetmap.org/search"),
         )
         if settings.wave_size < 1 or settings.audit_concurrency < 1 or settings.places_monthly_cap < 0:
             raise ConfigError("Numeric limits must be non-negative, with positive wave and concurrency")
