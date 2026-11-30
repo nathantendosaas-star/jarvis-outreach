@@ -23,4 +23,4 @@ def test_duplicate_is_rejected_before_model_approval():
 def test_weak_existence_is_held_for_manual_followup():
     routed = route_reviews([{"id": "L001", "verdict": "Approved"}], {"L001": lead(status_code="", website="", social_link_present="false")}, [], niche="clinics", price="250", currency="UGX")
     assert routed.holding[0][0] == "L001"
-    assert routed.holding[0][2] == "Existence"
+    assert "existence signals" in routed.holding[0][2].casefold()
