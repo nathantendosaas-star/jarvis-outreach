@@ -1,0 +1,154 @@
+name: Lead acquisition run
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Unique run identifier
+        required: true
+        type: string
+      offer:
+        description: Offer being sold
+        required: true
+        type: string
+      niche:
+        description: Business niche
+        required: true
+        type: string
+      area:
+        description: Target area
+        required: true
+        type: string
+      price:
+        description: Positive price
+        required: true
+        type: string
+      currency:
+        description: USD or UGX
+        required: true
+        type: choice
+        options: [USD, UGX]
+      leads_wanted:
+        description: Number of leads (1-25)
+        required: true
+        default: "10"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: lead-engine
+  cancel-in-progress: false
+
+env:
+  RUN_ID: ${{ inputs.run_id }}
+  OFFER: ${{ inputs.offer }}
+  NICHE: ${{ inputs.niche }}
+  AREA: ${{ inputs.area }}
+  PRICE: ${{ inputs.price }}
+  CURRENCY: ${{ inputs.currency }}
+  LEADS_WANTED: ${{ inputs.leads_wanted }}
+  BOT_CONTACT: ${{ vars.BOT_CONTACT }}
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  GEMINI_MODEL_MAIN: ${{ vars.GEMINI_MODEL_MAIN }}
+  GEMINI_MODEL_LITE: ${{ vars.GEMINI_MODEL_LITE }}
+  GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+  SHEET_ID: ${{ secrets.SHEET_ID }}
+  PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}
+  PLACES_ENABLED: ${{ vars.PLACES_ENABLED || 'false' }}
+  PLACES_MONTHLY_CAP: ${{ vars.PLACES_MONTHLY_CAP || '300' }}
+  OVERPASS_URL: ${{ vars.OVERPASS_URL || 'https://overpass-api.de/api/interpreter' }}
+  OVERPASS_ALTERNATE_URLS: ${{ vars.OVERPASS_ALTERNATE_URLS }}
+  NOMINATIM_URL: ${{ vars.NOMINATIM_URL || 'https://nominatim.openstreetmap.org/search' }}
+  WAVE_SIZE: ${{ vars.WAVE_SIZE || '15' }}
+  AUDIT_CONCURRENCY: ${{ vars.AUDIT_CONCURRENCY || '5' }}
+
+jobs:
+  lead-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check repository privacy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          private="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.private')"
+          if [ "$private" != "true" ]; then
+            echo "This workflow requires a private repository. No pipeline stage was started."
+            exit 1
+          fi
+          echo "Repository privacy check passed."
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Prepare metrics
+        run: mkdir -p work && : > work/run-metrics.txt
+
+      - name: 1 Discover
+        run: |
+          set -eu
+          started="$(date +%s)"
+          python -m engine.run discover
+          ended="$(date +%s)"
+          printf 'stage=Discover seconds=%s\n' "$((ended - started))" >> work/run-metrics.txt
+
+      - name: 2 Audit
+        run: |
+          set -eu
+          started="$(date +%s)"
+          python -m engine.run audit
+          ended="$(date +%s)"
+          printf 'stage=Audit seconds=%s\n' "$((ended - started))" >> work/run-metrics.txt
+
+      - name: 3 Research
+        run: |
+          set -eu
+          started="$(date +%s)"
+          python -m engine.run research
+          ended="$(date +%s)"
+          printf 'stage=Research seconds=%s\n' "$((ended - started))" >> work/run-metrics.txt
+
+      - name: 4 Review
+        run: |
+          set -eu
+          started="$(date +%s)"
+          python -m engine.run review
+          ended="$(date +%s)"
+          printf 'stage=Review seconds=%s\n' "$((ended - started))" >> work/run-metrics.txt
+
+      - name: 5 Pain
+        run: |
+          set -eu
+          started="$(date +%s)"
+          python -m engine.run pain
+          ended="$(date +%s)"
+          printf 'stage=Pain seconds=%s\n' "$((ended - started))" >> work/run-metrics.txt
+
+      - name: 6 Draft
+        run: |
+          set -eu
+          started="$(date +%s)"
+          python -m engine.run draft
+          ended="$(date +%s)"
+          printf 'stage=Draft seconds=%s\n' "$((ended - started))" >> work/run-metrics.txt
+
+      - name: Upload run metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lead-run-metrics-${{ github.run_id }}
+          path: work/run-metrics.txt
+          retention-days: 14
